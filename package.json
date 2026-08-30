@@ -1,0 +1,20 @@
+{
+  "name": "com.bigicegames.big.unity",
+  "version": "0.1.0",
+  "displayName": "BIG.Unity",
+  "description": "Base Unity plugin of the BIG ecosystem: DI bootstrap (God), priority events, logging, main-thread actions queue and deterministic serialization types. Ships BIG.dll and Autofac; Newtonsoft.Json comes from Unity's official package.",
+  "unity": "2022.3",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.1"
+  },
+  "author": {
+    "name": "BigIceGames"
+  },
+  "keywords": [
+    "big",
+    "di",
+    "events",
+    "serialization"
+  ]
+}
