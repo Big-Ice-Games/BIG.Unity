@@ -2,7 +2,9 @@
     "name": "BIG.Unity.Editor",
     "rootNamespace": "BIG.Unity.Editor",
     "references": [
-        "BIG.Unity"
+        "BIG.Unity",
+        "UnityEngine.UI",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [
         "Editor"
