@@ -23,6 +23,20 @@ namespace BIG.Unity
                 .Keyed<object>(typeof(MainThreadActionsQueue).FullName)
                 .SingleInstance()
                 .IfNotRegistered(typeof(MainThreadActionsQueue));
+
+            containerBuilder.Register(c => new UserData())
+                .As<UserData>()
+                .As<IUserData>()
+                .Keyed<object>(typeof(UserData).FullName)
+                .Keyed<object>(typeof(IUserData).FullName)
+                .IfNotRegistered(typeof(IUserData));
+
+            containerBuilder.Register(c => new MicrophoneInput(c.Resolve<IUserData>()))
+                .As<MicrophoneInput>()
+                .As<IDisposable>()
+                .Keyed<object>(typeof(MicrophoneInput).FullName)
+                .SingleInstance()
+                .IfNotRegistered(typeof(MicrophoneInput));
         }
     }
 }

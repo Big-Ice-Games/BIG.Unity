@@ -11,6 +11,7 @@ It wires BIG into Unity: automatic DI bootstrap, a base behaviour with dependenc
 - [Events](#events)
 - [Assembly Modules](#assembly-modules)
 - [Toolbar](#toolbar)
+- [Microphone](#microphone)
 - [Related packages](#related-packages)
 - [License](#license)
 
@@ -132,6 +133,40 @@ See [`BigUnityAssemblyModule`](Runtime/BigUnityAssemblyModule.cs) for the base e
 Toolbar
 ---
 Extendable main toolbar elements — see [`ScenesDropdownToolbar`](Editor/Toolbar/ToolbarElements/ScenesDropdownToolbar.cs) (quick active-scene switcher) as an example to build your own.
+
+Microphone
+---
+[`MicrophoneInput`](Runtime/Audio/MicrophoneInput.cs) is the single owner of the microphone device (Unity can record a
+device only once at a time, so nothing else should call `Microphone.Start`). Every consumer — voice chat, a settings
+level meter — opens its own reader:
+
+```csharp
+public class VoiceCapture : BaseBehaviour
+{
+    [Inject] private MicrophoneInput _microphone;
+    private MicrophoneReader _reader;
+    private float[] _frame;
+
+    protected override void OnEnable() { base.OnEnable(); _reader = _microphone.OpenReader(); }
+    protected override void OnDisable() { _reader.Dispose(); base.OnDisable(); }
+
+    private void Update()
+    {
+        if (_microphone.SampleRate == 0) return;
+        if (_frame == null || _frame.Length != _microphone.SampleRate / 50)
+            _frame = new float[_microphone.SampleRate / 50]; // 20 ms
+
+        while (_reader.TryRead(_frame))
+            if (_microphone.IsTransmitting) Send(_frame);
+    }
+}
+```
+
+* Records only while at least one reader is open and the mode is not `Off`.
+* `Mode` — `Open` / `PushToTalk` / `Off`; set `PushToTalkPressed` from your input.
+* `Device`, `Mode` and `Gain` persist through `IUserData` (`Keys.Microphone.*` after **BIG > Generate User Keys**).
+* Unplugged device → falls back to the system default without overwriting the player's choice.
+* `GetLevel()` — 0..1 input level (dB scale) for UI meters; `AudioLevel` has the same helpers for any `AudioSource`.
 
 Related packages
 ---
