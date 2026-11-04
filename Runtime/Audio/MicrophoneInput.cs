@@ -37,23 +37,40 @@ namespace BIG.Unity
     [Register(true)]
     public sealed class MicrophoneInput : IDisposable
     {
-        /// <summary> Empty device name = system default microphone. </summary>
-        public const string DEFAULT_DEVICE = "";
+        /// <summary> Empty device name = Auto: the mic most likely to just work (see ResolveAutoDevice). </summary>
+        public const string AUTO_DEVICE = "";
         public const float MAX_GAIN = 4f;
 
         private const int PREFERRED_SAMPLE_RATE = 48000;
         private const int CLIP_LENGTH_SECONDS = 1;
         private const int LEVEL_WINDOW_MS = 50;
+        /// <summary> An open device that delivers no samples for this long is reopened. </summary>
+        private const float STALL_SECONDS = 1.5f;
+        /// <summary> How often Auto re-checks the output device (headset plugged in / switched). </summary>
+        private const float ROUTING_CHECK_SECONDS = 3f;
 
         private readonly IUserData _userData;
         private readonly List<MicrophoneReader> _readers = new List<MicrophoneReader>();
 
         private AudioClip _clip;
-        private string _recordingDevice; // null = Unity's default device.
+        private string _recordingDevice; // Concrete device name — "default" is resolved, never null while recording.
         private float[] _levelBuffer;
         private bool _missingDeviceLogged;
+        private int _lastPosition = -1;
+        private float _lastDataTime;
+        private float _nextRoutingCheck;
 
-        /// <summary> Selected device name, <see cref="DEFAULT_DEVICE"/> for the system default. </summary>
+        /// <summary> Why the current device was chosen, e.g. "auto: mic of the output device (Headphones (WH-1000XM5))". </summary>
+        public string AutoReason { get; private set; } = "";
+
+        /// <summary>
+        /// The game plays on a Bluetooth headset but records from ANOTHER mic. Headphones with speak-to-chat / talk-through
+        /// (e.g. Sony WH-1000XM) then silence their playback while the player talks. Show a hint in audio settings:
+        /// pick the headset's mic, or disable that feature in the headphones' app.
+        /// </summary>
+        public bool SpeakToChatRisk { get; private set; }
+
+        /// <summary> Selected device name, <see cref="AUTO_DEVICE"/> for Auto. </summary>
         public string Device { get; private set; }
         public MicrophoneMode Mode { get; private set; }
         /// <summary> Linear input gain applied to everything readers get (1 = unchanged). </summary>
@@ -66,6 +83,12 @@ namespace BIG.Unity
         public bool IsTransmitting => IsRecording && (Mode == MicrophoneMode.Open || (Mode == MicrophoneMode.PushToTalk && PushToTalkPressed));
 
         public bool IsRecording => _clip != null;
+
+        /// <summary> The device actually being recorded (default resolved to a concrete name), null when not recording. </summary>
+        public string RecordingDevice => IsRecording ? _recordingDevice : null;
+
+        /// <summary> Seconds since the device last delivered samples (diagnostics; a stalled device is reopened automatically). </summary>
+        public float SecondsSinceData => IsRecording ? Time.unscaledTime - _lastDataTime : 0f;
 
         /// <summary> Sample rate of the current recording (mono). 0 when not recording. </summary>
         public int SampleRate => _clip != null ? _clip.frequency : 0;
@@ -81,14 +104,14 @@ namespace BIG.Unity
         public MicrophoneInput(IUserData userData)
         {
             _userData = userData;
-            Device = _userData.GetString(MicrophoneUserDataKeysProvider.Device, DEFAULT_DEVICE);
+            Device = _userData.GetString(MicrophoneUserDataKeysProvider.Device, AUTO_DEVICE);
             Mode = _userData.GetEnum(MicrophoneUserDataKeysProvider.Mode, MicrophoneMode.Open);
             Gain = _userData.GetFloat(MicrophoneUserDataKeysProvider.Gain, 1f);
         }
 
         public void SetDevice(string device)
         {
-            device ??= DEFAULT_DEVICE;
+            device ??= AUTO_DEVICE;
             if (device == Device) return;
 
             Device = device;
@@ -222,8 +245,20 @@ namespace BIG.Unity
 
             _missingDeviceLogged = false;
 
-            // Selected device unplugged / renamed → fall back to the default without overwriting the player's choice.
-            _recordingDevice = Device != DEFAULT_DEVICE && Array.IndexOf(Microphone.devices, Device) >= 0 ? Device : null;
+            // Selected device unplugged / renamed → fall back to Auto without overwriting the player's choice.
+            var output = AudioRouting.Read();
+            if (Device != AUTO_DEVICE && Array.IndexOf(Microphone.devices, Device) >= 0)
+            {
+                _recordingDevice = Device;
+                AutoReason = "selected by the player";
+            }
+            else
+            {
+                _recordingDevice = ResolveAutoDevice(output, out string reason);
+                AutoReason = reason;
+            }
+            UpdateSpeakToChatRisk(output);
+            _nextRoutingCheck = Time.unscaledTime + ROUTING_CHECK_SECONDS;
 
             Microphone.GetDeviceCaps(_recordingDevice, out int minFrequency, out int maxFrequency);
             int sampleRate = minFrequency == 0 && maxFrequency == 0
@@ -238,8 +273,136 @@ namespace BIG.Unity
             }
 
             _levelBuffer = new float[sampleRate * LEVEL_WINDOW_MS / 1000];
+            _lastPosition = -1;
+            _lastDataTime = Time.unscaledTime;
+            this.Log($"[Microphone] Recording '{_recordingDevice}' at {sampleRate} Hz — {AutoReason}" +
+                     (SpeakToChatRisk ? ". Output is a Bluetooth headset but the mic is another device: headphones with " +
+                                        "speak-to-chat may silence the game while you talk." : "."));
             Epoch++;
             Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// Auto: the microphone most likely to just work, as a CONCRETE device (Unity's own default, null, is opaque):
+        /// <list type="number">
+        /// <item>the mic of the same physical device the game plays on (headset → its mic). Keeps Bluetooth headphones
+        /// in call mode, where features like speak-to-chat don't silence the game while you talk;</item>
+        /// <item>Windows' default communications mic (what Discord/Teams use);</item>
+        /// <item>Windows' default mic; 4. the first device.</item>
+        /// </list>
+        /// </summary>
+        private static string ResolveAutoDevice(AudioRouting routing, out string reason)
+        {
+            if (routing.HasOutput && routing.Output.IsExternal)
+            {
+                foreach (var input in routing.Inputs)
+                {
+                    if (!input.IsSamePhysicalDevice(routing.Output)) continue;
+                    string match = FindUnityDevice(input.Name);
+                    if (match != null)
+                    {
+                        reason = $"auto: mic of the output device ({routing.Output.Name})";
+                        return match;
+                    }
+                }
+            }
+
+            string communications = FindUnityDevice(AudioOutput.GetDefaultInputDeviceName(true));
+            if (communications != null)
+            {
+                reason = "auto: Windows default communications mic";
+                return communications;
+            }
+
+            string general = FindUnityDevice(AudioOutput.GetDefaultInputDeviceName(false));
+            if (general != null)
+            {
+                reason = "auto: Windows default mic";
+                return general;
+            }
+
+            reason = "auto: first available mic";
+            return Microphone.devices[0];
+        }
+
+        /// <summary> Unity's name for an endpoint name — Unity may shorten long names, so match either way. </summary>
+        private static string FindUnityDevice(string endpointName)
+        {
+            if (string.IsNullOrEmpty(endpointName)) return null;
+
+            foreach (var device in Microphone.devices)
+            {
+                if (device == endpointName || endpointName.StartsWith(device, StringComparison.Ordinal) ||
+                    device.StartsWith(endpointName, StringComparison.Ordinal))
+                    return device;
+            }
+
+            return null;
+        }
+
+        private void UpdateSpeakToChatRisk(AudioRouting routing)
+        {
+            bool risk = false;
+            if (routing.HasOutput && routing.Output.IsBluetooth)
+            {
+                risk = true;
+                foreach (var input in routing.Inputs)
+                {
+                    if (input.IsSamePhysicalDevice(routing.Output) && FindUnityDevice(input.Name) == _recordingDevice)
+                        risk = false;
+                }
+            }
+
+            if (risk != SpeakToChatRisk)
+            {
+                SpeakToChatRisk = risk;
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>
+        /// Every few seconds while recording: follow output changes (headset plugged in / switched) in Auto mode and
+        /// keep <see cref="SpeakToChatRisk"/> current. A handful of COM calls on Windows; nothing elsewhere.
+        /// </summary>
+        private void CheckRouting()
+        {
+            if (Time.unscaledTime < _nextRoutingCheck) return;
+            _nextRoutingCheck = Time.unscaledTime + ROUTING_CHECK_SECONDS;
+
+            var routing = AudioRouting.Read();
+            if (Device == AUTO_DEVICE)
+            {
+                string preferred = ResolveAutoDevice(routing, out string reason);
+                if (preferred != _recordingDevice)
+                {
+                    this.Log($"[Microphone] Audio devices changed — switching to '{preferred}' ({reason}).");
+                    Restart();
+                    return;
+                }
+            }
+
+            UpdateSpeakToChatRisk(routing);
+        }
+
+        /// <summary> Snapshot of output + inputs for one decision. </summary>
+        private readonly struct AudioRouting
+        {
+            public readonly bool HasOutput;
+            public readonly AudioDeviceInfo Output;
+            public readonly List<AudioDeviceInfo> Inputs;
+
+            private AudioRouting(bool hasOutput, AudioDeviceInfo output, List<AudioDeviceInfo> inputs)
+            {
+                HasOutput = hasOutput;
+                Output = output;
+                Inputs = inputs;
+            }
+
+            public static AudioRouting Read()
+            {
+                bool hasOutput = AudioOutput.TryGetOutputDevice(out var output);
+                return new AudioRouting(hasOutput, output, AudioOutput.GetInputDevices());
+            }
         }
 
         private void StopRecording()
@@ -250,15 +413,42 @@ namespace BIG.Unity
             Changed?.Invoke();
         }
 
-        /// <summary> Recovers from a device that stopped recording (unplugged headset). </summary>
+        /// <summary>
+        /// Recovers from a device that stopped recording (unplugged headset) or that is "recording" without delivering
+        /// samples — seen with DSP-processed laptop mics (Intel Smart Sound + Dolby) on the first open; reopening fixes it.
+        /// </summary>
         private bool EnsureRecordingHealthy()
         {
             if (!IsRecording) return false;
-            if (Microphone.IsRecording(_recordingDevice)) return true;
 
+            if (!Microphone.IsRecording(_recordingDevice))
+            {
+                this.Log($"[Microphone] '{_recordingDevice}' stopped recording — restarting.", LogLevel.Warning);
+                Restart();
+                return IsRecording;
+            }
+
+            int position = Microphone.GetPosition(_recordingDevice);
+            if (position != _lastPosition)
+            {
+                _lastPosition = position;
+                _lastDataTime = Time.unscaledTime;
+            }
+            else if (Time.unscaledTime - _lastDataTime > STALL_SECONDS)
+            {
+                this.Log($"[Microphone] '{_recordingDevice}' delivered no audio for {STALL_SECONDS} s — reopening it.", LogLevel.Warning);
+                Restart();
+                return IsRecording;
+            }
+
+            CheckRouting();
+            return IsRecording;
+        }
+
+        private void Restart()
+        {
             StopRecording();
             StartRecording();
-            return IsRecording;
         }
 
         public void Dispose()

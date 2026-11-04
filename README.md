@@ -165,8 +165,35 @@ public class VoiceCapture : BaseBehaviour
 * Records only while at least one reader is open and the mode is not `Off`.
 * `Mode` — `Open` / `PushToTalk` / `Off`; set `PushToTalkPressed` from your input.
 * `Device`, `Mode` and `Gain` persist through `IUserData` (`Keys.Microphone.*` after **BIG > Generate User Keys**).
-* Unplugged device → falls back to the system default without overwriting the player's choice.
 * `GetLevel()` — 0..1 input level (dB scale) for UI meters; `AudioLevel` has the same helpers for any `AudioSource`.
+* A device that is "recording" but delivers no samples for 1.5 s is reopened automatically.
+
+**Device choice — Auto (default, `AUTO_DEVICE`)** picks the mic most likely to just work and always opens a concrete
+device (`RecordingDevice`, with the reason in `AutoReason`):
+1. the mic of the same physical device the game plays on (headset output → its mic, matched by Windows' ContainerId);
+2. Windows' default *communications* mic (what Discord/Teams use);
+3. Windows' default mic; 4. the first device.
+
+It re-checks every few seconds and follows output changes (headset plugged in / switched). A device picked by the
+player always wins; if it's unplugged, Auto takes over without overwriting the choice.
+
+Why (1): many Bluetooth headphones (speak-to-chat / talk-through, e.g. Sony WH-1000XM) **mute their playback while
+you talk** — unless their own mic is in use (call mode). The cost: Bluetooth call mode lowers game audio quality on
+many headsets — same as Discord. `SpeakToChatRisk` is true when the game plays on a Bluetooth headset but records
+another mic: show a hint in audio settings ("if sound drops while you talk, use the headphones' mic or turn
+speak-to-chat off").
+
+**MicrophoneLoopbackTest** — "hear yourself" for audio settings: plays the mic back with a 1 s delay through the same
+`MicrophoneInput` (same device, gain, mode). `Toggle()` / `Begin()` / `End()`.
+
+`AudioOutput` (Windows; Unity has no API to read or choose the output device):
+* `GetDeviceName()` / `TryGetOutputDevice()` — the device the game's audio actually goes to (the one holding this
+  process' audio session, so per-app routing from Windows' volume mixer is reflected), with `ContainerId` and
+  `IsBluetooth`;
+* `GetInputDevices()`, `GetDefaultInputDeviceName(communications)`;
+* `GetUnityConfiguration()` — sample rate, speaker mode, DSP buffer latency.
+
+Elsewhere they report "System default" / nothing, and Auto falls back to the first device.
 
 Related packages
 ---
