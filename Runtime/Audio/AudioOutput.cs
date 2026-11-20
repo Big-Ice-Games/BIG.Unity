@@ -118,6 +118,26 @@ namespace BIG.Unity
             return null;
         }
 
+        /// <summary> True where <see cref="OpenSystemOutputSettings"/> can open something (Windows). </summary>
+        public static bool CanOpenSystemOutputSettings =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            true;
+#else
+            false;
+#endif
+
+        /// <summary>
+        /// Opens Windows' "App volume and device preferences", where the player picks the output (and input) device
+        /// for this game. Unity can't switch the output device itself — this is the supported way; Windows reroutes the
+        /// game's audio live. <see cref="TryGetOutputDevice"/> reports the new device on the next call.
+        /// </summary>
+        public static void OpenSystemOutputSettings()
+        {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            Application.OpenURL("ms-settings:apps-volume");
+#endif
+        }
+
         /// <summary> Unity side of the output: sample rate, speaker mode, DSP buffer (latency). </summary>
         public static string GetUnityConfiguration()
         {

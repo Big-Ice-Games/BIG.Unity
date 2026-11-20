@@ -191,7 +191,9 @@ speak-to-chat off").
   process' audio session, so per-app routing from Windows' volume mixer is reflected), with `ContainerId` and
   `IsBluetooth`;
 * `GetInputDevices()`, `GetDefaultInputDeviceName(communications)`;
-* `GetUnityConfiguration()` — sample rate, speaker mode, DSP buffer latency.
+* `GetUnityConfiguration()` — sample rate, speaker mode, DSP buffer latency;
+* `OpenSystemOutputSettings()` — opens Windows' per-app sound settings, where the player picks the game's output
+  device (the supported way to "choose output" — Unity can't do it); `CanOpenSystemOutputSettings` for showing the button.
 
 Elsewhere they report "System default" / nothing, and Auto falls back to the first device.
 
