@@ -52,7 +52,7 @@ namespace BIG.Unity.Diagnostics.Urp
             foreach (ScriptableRendererFeature feature in ActiveFeatures(urp, cameras))
                 yield return new PerformanceExperiment($"Renderer feature '{feature.name}' off",
                     () => PerformanceExperiment.Override(new[] { feature }, f => f.isActive, (f, v) => f.SetActive(v), false),
-                    "Lower its quality or downsample it in the renderer asset.");
+                    "Lower its quality or downsample it — in the renderer asset, or in its Volume override (SSAO is driven by the volume).");
         }
 
         /// <summary> Features of the renderers the cameras really use. </summary>
