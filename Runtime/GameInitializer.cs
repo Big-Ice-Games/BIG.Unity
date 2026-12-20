@@ -72,7 +72,7 @@ namespace BIG.Unity
     [JetBrains.Annotations.UsedImplicitly]
     internal sealed class GameInitializer
     {
-        private const uint DEFAULT_STEAM_APP_ID = 440;
+        private const uint DEFAULT_STEAM_APP_ID = 480; // Valve's "Spacewar" test app: works with any account. (Was 440 — Team Fortress 2.)
         private const string DEFAULT_DICTIONARY_EXAMPLE = "1rWbQgslF4K0RKB128MmoDhHlKUQbvL7MD08AdN2twAc";
         
         /// <summary>

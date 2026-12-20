@@ -24,9 +24,8 @@ namespace BIG.Unity
 #endif
                     break;
                 case LogLevel.Debug:
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    Debug.Log(formatted);
-#endif
+                    if (Debug.isDebugBuild) // editor + development builds
+                        Debug.Log(formatted);
                     break;
                 case LogLevel.Warning:
                     Debug.LogWarning(formatted);
