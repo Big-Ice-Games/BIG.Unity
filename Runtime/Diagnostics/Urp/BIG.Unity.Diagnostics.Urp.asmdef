@@ -1,0 +1,26 @@
+{
+    "name": "BIG.Unity.Diagnostics.Urp",
+    "rootNamespace": "BIG.Unity.Diagnostics.Urp",
+    "references": [
+        "BIG.Unity",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "BIG_URP"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.render-pipelines.universal",
+            "expression": "17.0.0",
+            "define": "BIG_URP"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -12,6 +12,7 @@ It wires BIG into Unity: automatic DI bootstrap, a base behaviour with dependenc
 - [Assembly Modules](#assembly-modules)
 - [Toolbar](#toolbar)
 - [Microphone](#microphone)
+- [Performance capture](#performance-capture)
 - [Related packages](#related-packages)
 - [License](#license)
 
@@ -196,6 +197,34 @@ speak-to-chat off").
   device (the supported way to "choose output" — Unity can't do it); `CanOpenSystemOutputSettings` for showing the button.
 
 Elsewhere they report "System default" / nothing, and Auto falls back to the first device.
+
+Performance capture
+---
+`PerformanceCapture.Run()` (namespace `BIG.Unity.Diagnostics`) answers "why is it slow on this machine". It records 3 s as
+they are, removes vsync / the frame cap, then runs A/B experiments — each between two baselines, so thermal throttling
+doesn't pass for a result — and writes a report to `PerformanceCapture.Folder` (also `LastReport`). BIG.Unity.Networking has
+a button for it in the developer overlay.
+
+* Needs no profiler markers: works in release builds. For CPU / GPU times in a build enable *Player Settings > Other
+  Settings > Frame Timing Stats*; without them the verdict relies on the resolution test.
+* Built in: lights and their shadows, off-screen cameras, realtime reflection probes, UI canvases, every visible shader (up to
+  8), the whole world. With URP 17+: render scale, MSAA, shadows, opaque texture, post-processing, each renderer feature.
+* The view must stay the same during the capture; the report warns when the camera moved. Savings overlap — don't add them up.
+* It says *what* is expensive. For *which script*, use Unity's Profiler with a Development Build.
+
+Your own experiment — change something, return the undo:
+
+```csharp
+[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+private static void Register() => PerformanceExperiments.Register(() => new[]
+{
+    new PerformanceExperiment("Zombies frozen", () =>
+    {
+        ZombieDirector.Paused = true;
+        return () => ZombieDirector.Paused = false;
+    }, hint: "Update distant zombies less often.")
+});
+```
 
 Related packages
 ---
