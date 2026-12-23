@@ -15,9 +15,15 @@ namespace BIG.Unity.Diagnostics
             // Lights.
             Light[] lights = Find<Light>().Where(light => light.isActiveAndEnabled).ToArray();
             Light[] localLights = lights.Where(light => light.type != LightType.Directional).ToArray();
+            Light[] shadows = lights.Where(light => light.shadows != LightShadows.None).ToArray();
             Light[] localShadows = localLights.Where(light => light.shadows != LightShadows.None).ToArray();
             Light[] softShadows = lights.Where(light => light.shadows == LightShadows.Soft).ToArray();
 
+            // Through the lights, not the pipeline: since Unity 7 URP ignores the shadow distance set on its asset.
+            if (shadows.Length > 0)
+                yield return new PerformanceExperiment($"All shadows off ({shadows.Length} lights)",
+                    () => PerformanceExperiment.Override(shadows, l => l.shadows, (l, v) => l.shadows = v, LightShadows.None),
+                    "Shorter shadow distance, fewer cascades, smaller shadow maps, fewer shadow casters.");
             if (localShadows.Length > 0)
                 yield return new PerformanceExperiment($"Point / spot shadows off ({localShadows.Length} lights)",
                     () => PerformanceExperiment.Override(localShadows, l => l.shadows, (l, v) => l.shadows = v, LightShadows.None),

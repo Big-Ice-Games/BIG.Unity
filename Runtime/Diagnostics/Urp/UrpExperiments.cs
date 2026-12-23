@@ -30,11 +30,6 @@ namespace BIG.Unity.Diagnostics.Urp
                     () => Set(urp.msaaSampleCount, v => urp.msaaSampleCount = v, 1),
                     "Use FXAA / SMAA / TAA on the camera instead.");
 
-            if (urp.shadowDistance > 0f)
-                yield return new PerformanceExperiment($"All shadows off (distance {urp.shadowDistance:0} m)",
-                    () => Set(urp.shadowDistance, v => urp.shadowDistance = v, 0f),
-                    "Shorter shadow distance, fewer cascades, smaller shadow maps, fewer shadow casters.");
-
             if (urp.supportsCameraOpaqueTexture)
                 yield return new PerformanceExperiment("Opaque texture off",
                     () => Set(true, v => urp.supportsCameraOpaqueTexture = v, false),
